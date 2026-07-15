@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Drill Dash</title>
+<style>
+  * {
+    margin:0;
+    padding:0;
+    -webkit-box-sizing:border-box;
+    box-sizing:border-box;
+    -webkit-user-select:none;
+    user-select:none;
+  }
+  html, body {
+    height:100%;
+    background:#0a0e1a;
+    overflow:hidden;
+    font-family:'Helvetica Neue', Helvetica, Arial, sans-serif;
+  }
+  #wrap {
+    position:relative;
+    width:100%;
+    height:100%;
+  }
+  canvas {
+    display:block;
+    background:#0f1626;
+  }
+  #hud {
+    position:absolute;
+    top:0;
+    left:0;
+    right:0;
+    padding:16px 18px;
+  }
+  .brand {
+    position:absolute;
+    top:16px;
+    left:18px;
+    color:#ffb238;
+    font-weight:bold;
+    font-size:14px;
+    letter-spacing:2px;
+    text-transform:uppercase;
+  }
+  .brand span {
+    color:#f1ede4;
+    opacity:0.5;
+    font-weight:normal;
+    letter-spacing:1px;
+  }
+  #score {
+    position:absolute;
+    top:14px;
+    right:18px;
+    color:#f1ede4;
+    font-size:24px;
+    font-weight:bold;
+    text-align:right;
+  }
+  #best {
+    position:absolute;
+    top:44px;
+    right:18px;
+    color:#8a5f1e;
+    font-size:11px;
+    text-align:right;
+    letter-spacing:1px;
+  }
+  #overlay {
+    position:absolute;
+    top:0;
+    left:0;
+    right:0;
+    bottom:0;
+    background:rgba(10,14,26,0.92);
+    padding:24px;
+    display:-webkit-box;
+    display:-webkit-flex;
+    display:box;
+    display:flex;
+    -webkit-box-orient:vertical;
+    -webkit-box-pack:center;
+    -webkit-box-align:center;
+    -webkit-flex-direction:column;
+    -webkit-align-items:center;
+    -webkit-justify-content:center;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    z-index:5;
+  }
+  #overlay.hidden { display:none; }
+  .title {
+    font-size:38px;
+    font-weight:900;
+    letter-spacing:2px;
+    color:#ffb238;
+  }
+  .title small {
+    display:block;
+    font-size:12px;
+    letter-spacing:4px;
+    color:#f1ede4;
+    opacity:0.5;
+    font-weight:bold;
+    margin-top:8px;
+  }
+  .sub {
+    color:#f1ede4;
+    opacity:0.65;
+    font-size:14px;
+    margin:16px 0 24px;
+    line-height:1.6;
+    max-width:280px;
+  }
+  .btn {
+    background:#ffb238;
+    color:#0a0e1a;
+    border:none;
+    padding:14px 40px;
+    font-size:16px;
+    font-weight:bold;
+    letter-spacing:2px;
+    -webkit-border-radius:28px;
+    border-radius:28px;
+    text-transform:uppercase;
+  }
+  #gameoverScore {
+    font-size:48px;
+    font-weight:900;
+    color:#f1ede4;
+    margin:6px 0 2px;
+  }
+  #gameoverBest {
+    color:#ffb238;
+    font-size:12px;
+    letter-spacing:2px;
+    font-weight:bold;
+    margin-bottom:22px;
+  }
+  .lanehint {
+    position:absolute;
+    bottom:14px;
+    left:0;
+    right:0;
+    text-align:center;
+    color:#f1ede4;
+    opacity:0.3;
+    font-size:11px;
+    letter-spacing:2px;
+  }
+  .combo {
+    position:absolute;
+    left:50%;
+    top:38%;
+    margin-left:-100px;
+    width:200px;
+    text-align:center;
+    color:#ffb238;
+    font-weight:bold;
+    font-size:20px;
+    letter-spacing:2px;
+    opacity:0;
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="game"></canvas>
+  <div class="brand">Drill Dash <span>/ Yankee Beats</span></div>
+  <div id="score">0</div>
+  <div id="best">BEST 0</div>
+  <div class="combo" id="combo"></div>
+  <div class="lanehint" id="lanehint">TAP LEFT / RIGHT SIDE TO DODGE</div>
+
+  <div id="overlay">
+    <div class="title">DRILL<br>DASH<small>STAY ON BEAT</small></div>
+    <div class="sub">Dodge the obstacles as the beat speeds up. Grab amber notes for combo score. One hit and it's over.</div>
+    <button class="btn" id="startBtn">Start</button>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  var canvas = document.getElementById('game');
+  var ctx = canvas.getContext('2d');
+  var overlay = document.getElementById('overlay');
+  var startBtn = document.getElementById('startBtn');
+  var scoreEl = document.getElementById('score');
+  var bestEl = document.getElementById('best');
+  var comboEl = document.getElementById('combo');
+
+  var W, H, DPR, LANES;
+
+  function resize(){
+    DPR = window.devicePixelRatio || 1;
+    if(DPR > 2) DPR = 2;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    LANES = [W * 0.22, W * 0.5, W * 0.78];
+  }
+  window.addEventListener('resize', resize, false);
+  window.addEventListener('orientationchange', resize, false);
+
+  var BEST_KEY = 'drilldash_best';
+  var best = 0;
+  try {
+    best = parseInt(localStorage.getItem(BEST_KEY) || '0', 10) || 0;
+  } catch(e) { best = 0; }
+  bestEl.textContent = 'BEST ' + best;
+
+  var state = 'menu';
+  var playerLane = 1;
+  var playerX = 0;
+  var playerY = 0;
+  var playerScale = 1;
+  var obstacles = [];
+  var notes = [];
+  var particles = [];
+  var dashParticles = [];
+  var score = 0;
+  var combo = 0;
+  var speed = 6.5;
+  var baseSpeed = 6.5;
+  var spawnTimer = 0;
+  var spawnInterval = 62;
+  var beatPulse = 0;
+  var beatTimer = 0;
+  var beatInterval = 34;
+  var frame = 0;
+  var shakeT = 0;
+  var comboTimeout = null;
+
+  function laneX(l){ return LANES[l]; }
+
+  function resetGame(){
+    playerLane = 1;
+    obstacles = [];
+    notes = [];
+    particles = [];
+    dashParticles = [];
+    score = 0;
+    combo = 0;
+    speed = baseSpeed;
+    spawnTimer = 0;
+    spawnInterval = 62;
+    frame = 0;
+    shakeT = 0;
+  }
+
+  function startGame(){
+    resetGame();
+    state = 'playing';
+    overlay.className = 'hidden';
+    requestAnimFrame(loop);
+  }
+
+  function endGame(){
+    state = 'dead';
+    shakeT = 18;
+    if(score > best){
+      best = score;
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch(e){}
+    }
+    setTimeout(showGameOver, 550);
+  }
+
+  function showGameOver(){
+    overlay.className = '';
+    overlay.innerHTML =
+      '<div class="title" style="font-size:26px;">GAME OVER</div>' +
+      '<div id="gameoverScore">' + score + '</div>' +
+      '<div id="gameoverBest">BEST ' + best + '</div>' +
+      '<button class="btn" id="retryBtn">Retry</button>';
+    document.getElementById('retryBtn').addEventListener('click', startGame, false);
+  }
+
+  // ---- input (touch + mouse, no Pointer Events) ----
+  var touchStartX = null, touchStartY = null;
+
+  function moveLane(dir){
+    if(state !== 'playing') return;
+    playerLane = playerLane + dir;
+    if(playerLane < 0) playerLane = 0;
+    if(playerLane > 2) playerLane = 2;
+    playerScale = 0.82;
+  }
+
+  function onDown(x, y){
+    if(state === 'menu') return;
+    touchStartX = x;
+    touchStartY = y;
+  }
+
+  function onUp(x, y){
+    if(state !== 'playing' || touchStartX === null) return;
+    var dx = x - touchStartX;
+    var dy = y - touchStartY;
+    if(Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy)){
+      moveLane(dx > 0 ? 1 : -1);
+    } else if(Math.abs(dx) < 20 && Math.abs(dy) < 20){
+      if(x < W / 2) moveLane(-1); else moveLane(1);
+    }
+    touchStartX = null;
+    touchStartY = null;
+  }
+
+  canvas.addEventListener('touchstart', function(e){
+    e.preventDefault();
+    var t = e.touches[0];
+    onDown(t.clientX, t.clientY);
+  }, false);
+
+  canvas.addEventListener('touchend', function(e){
+    e.preventDefault();
+    var t = e.changedTouches[0];
+    onUp(t.clientX, t.clientY);
+  }, false);
+
+  canvas.addEventListener('mousedown', function(e){
+    onDown(e.clientX, e.clientY);
+  }, false);
+
+  canvas.addEventListener('mouseup', function(e){
+    onUp(e.clientX, e.clientY);
+  }, false);
+
+  window.addEventListener('keydown', function(e){
+    if(state !== 'playing') return;
+    if(e.key === 'ArrowLeft' || e.key === 'a') moveLane(-1);
+    if(e.key === 'ArrowRight' || e.key === 'd') moveLane(1);
+  }, false);
+
+  startBtn.addEventListener('click', startGame, false);
+  startBtn.addEventListener('touchend', function(e){
+    e.preventDefault();
+    startGame();
+  }, false);
+
+  function spawnRow(){
+    var blockedCount = Math.random() < 0.7 ? 1 : 2;
+    var lanesArr = [0, 1, 2];
+    for(var i = lanesArr.length - 1; i > 0; i--){
+      var j = Math.floor(Math.random() * (i + 1));
+      var tmp = lanesArr[i];
+      lanesArr[i] = lanesArr[j];
+      lanesArr[j] = tmp;
+    }
+    var blocked = lanesArr.slice(0, blockedCount);
+    for(var b = 0; b < blocked.length; b++){
+      var l = blocked[b];
+      obstacles.push({
+        lane: l,
+        y: -60,
+        hit: false,
+        type: Math.random() < 0.15 ? 'wide' : 'normal'
+      });
+    }
+    var open = lanesArr.slice(blockedCount);
+    if(open.length && Math.random() < 0.55){
+      var nl = open[Math.floor(Math.random() * open.length)];
+      notes.push({ lane: nl, y: -60, taken: false, phase: Math.random() * Math.PI * 2 });
+    }
+  }
+
+  function showCombo(text){
+    comboEl.textContent = text;
+    comboEl.style.opacity = '1';
+    if(comboTimeout) clearTimeout(comboTimeout);
+    comboTimeout = setTimeout(function(){
+      comboEl.style.opacity = '0';
+    }, 380);
+  }
+
+  function update(){
+    frame++;
+    speed = baseSpeed + Math.min(score / 40, 7);
+    spawnInterval = Math.max(30, 62 - Math.floor(score / 8));
+    beatInterval = Math.max(16, 34 - Math.floor(score / 15));
+
+    beatTimer++;
+    if(beatTimer >= beatInterval){
+      beatTimer = 0;
+      beatPulse = 1;
+      dashParticles.push({ x: W / 2 + (Math.random() - 0.5) * 40, y: H * 0.15, life: 1 });
+    }
+    beatPulse *= 0.88;
+
+    spawnTimer++;
+    if(spawnTimer >= spawnInterval){
+      spawnTimer = 0;
+      spawnRow();
+    }
+
+    var targetX = laneX(playerLane);
+    playerX += (targetX - playerX) * 0.28;
+    playerScale += (1 - playerScale) * 0.25;
+
+    var groundY = H * 0.78;
+    playerY = groundY;
+
+    var i;
+    for(i = obstacles.length - 1; i >= 0; i--){
+      var o = obstacles[i];
+      o.y += speed;
+      if(!o.hit && o.y > groundY - 26 && o.y < groundY + 30 && o.lane === playerLane){
+        o.hit = true;
+        endGame();
+      }
+      if(o.y > H + 80) obstacles.splice(i, 1);
+    }
+
+    for(i = notes.length - 1; i >= 0; i--){
+      var n = notes[i];
+      n.y += speed;
+      n.phase += 0.15;
+      if(!n.taken && n.y > groundY - 34 && n.y < groundY + 30 && n.lane === playerLane){
+        n.taken = true;
+        combo++;
+        var gained = 5 + combo;
+        score += gained;
+        showCombo('+' + gained + (combo > 1 ? '  x' + combo : ''));
+        for(var p = 0; p < 10; p++){
+          particles.push({
+            x: laneX(n.lane),
+            y: n.y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.5) * 6 - 2,
+            life: 1,
+            color: '#ffb238'
+          });
+        }
+      }
+      if(n.y > H + 80) notes.splice(i, 1);
+    }
+
+    if(frame % 6 === 0 && state === 'playing'){
+      score += 1;
+    }
+    scoreEl.textContent = score;
+
+    for(i = particles.length - 1; i >= 0; i--){
+      var pt = particles[i];
+      pt.x += pt.vx;
+      pt.y += pt.vy;
+      pt.vy += 0.25;
+      pt.life -= 0.04;
+      if(pt.life <= 0) particles.splice(i, 1);
+    }
+    for(i = dashParticles.length - 1; i >= 0; i--){
+      var d = dashParticles[i];
+      d.life -= 0.05;
+      if(d.life <= 0) dashParticles.splice(i, 1);
+    }
+
+    if(shakeT > 0) shakeT--;
+  }
+
+  function roundRect(x, y, w, h, r){
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function draw(){
+    ctx.save();
+    var shakeX = 0, shakeY = 0;
+    if(shakeT > 0){
+      shakeX = (Math.random() - 0.5) * shakeT * 1.4;
+      shakeY = (Math.random() - 0.5) * shakeT * 1.4;
+    }
+    ctx.clearRect(0, 0, W, H);
+    ctx.translate(shakeX, shakeY);
+
+    var groundY = H * 0.78;
+    var vanishY = H * 0.12;
+
+    ctx.save();
+    ctx.globalAlpha = 0.12 * beatPulse;
+    var grad = ctx.createRadialGradient(W / 2, H * 0.25, 10, W / 2, H * 0.25, W * 0.7);
+    grad.addColorStop(0, '#ffb238');
+    grad.addColorStop(1, 'rgba(255,178,56,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255,178,56,0.18)';
+    ctx.lineWidth = 1.2;
+    var laneEdges = [W * 0.08, W * 0.36, W * 0.64, W * 0.92];
+    for(var le = 0; le < laneEdges.length; le++){
+      var lx = laneEdges[le];
+      ctx.beginPath();
+      ctx.moveTo(W / 2 + (lx - W / 2) * 0.08, vanishY);
+      ctx.lineTo(lx, H);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = 'rgba(255,178,56,0.06)';
+    for(var i2 = 0; i2 < 6; i2++){
+      var t = ((frame * speed * 0.5) + i2 * 90) % (H - vanishY);
+      var y = vanishY + t;
+      var widthAtY = 0.08 + (y - vanishY) / (H - vanishY) * 0.92;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - (W * 0.46 * widthAtY), y);
+      ctx.lineTo(W / 2 + (W * 0.46 * widthAtY), y);
+      ctx.stroke();
+    }
+
+    for(var dp = 0; dp < dashParticles.length; dp++){
+      var d = dashParticles[dp];
+      ctx.globalAlpha = Math.max(d.life, 0);
+      ctx.fillStyle = '#ffb238';
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    for(var ni = 0; ni < notes.length; ni++){
+      var n = notes[ni];
+      if(n.taken) continue;
+      var bob = Math.sin(n.phase) * 4;
+      var sc = Math.max(0.3, Math.min(1, n.y / (groundY * 0.6)));
+      ctx.save();
+      ctx.translate(laneX(n.lane), n.y + bob);
+      ctx.scale(sc, sc);
+      ctx.shadowColor = '#ffb238';
+      ctx.shadowBlur = 18;
+      ctx.fillStyle = '#ffd27a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#0a0e1a';
+      ctx.font = 'bold 14px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('\u266A', 0, 1);
+      ctx.restore();
+    }
+
+    for(var oi = 0; oi < obstacles.length; oi++){
+      var o = obstacles[oi];
+      var osc = Math.max(0.3, Math.min(1.15, o.y / (groundY * 0.6)));
+      var w = (o.type === 'wide' ? 70 : 46) * osc;
+      var h = 30 * osc;
+      ctx.save();
+      var x = laneX(o.lane);
+      ctx.translate(x, o.y);
+      ctx.shadowColor = '#ff4d4d';
+      ctx.shadowBlur = 14;
+      var g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+      g.addColorStop(0, '#7a1f1f');
+      g.addColorStop(0.5, '#ff4d4d');
+      g.addColorStop(1, '#7a1f1f');
+      ctx.fillStyle = g;
+      roundRect(-w / 2, -h / 2, w, h, 6);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+      ctx.lineWidth = 1;
+      roundRect(-w / 2, -h / 2, w, h, 6);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for(var pi = 0; pi < particles.length; pi++){
+      var p = particles[pi];
+      ctx.globalAlpha = Math.max(p.life, 0);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    if(state !== 'menu'){
+      ctx.save();
+      ctx.translate(playerX, playerY);
+      ctx.scale(playerScale, playerScale);
+      ctx.shadowColor = '#ffb238';
+      ctx.shadowBlur = 22 + beatPulse * 20;
+      ctx.fillStyle = '#ffb238';
+      ctx.beginPath();
+      ctx.moveTo(0, -26);
+      ctx.lineTo(18, 0);
+      ctx.lineTo(0, 26);
+      ctx.lineTo(-18, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = '#0a0e1a';
+      ctx.beginPath();
+      ctx.arc(0, 0, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = '#000000';
+      ctx.beginPath();
+      ctx.save();
+      ctx.translate(playerX, playerY + 30);
+      ctx.scale(22 * playerScale / 10, 6 * playerScale / 10);
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.restore();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    ctx.restore();
+  }
+
+  var requestAnimFrame = window.requestAnimationFrame ||
+    window.webkitRequestAnimationFrame ||
+    window.mozRequestAnimationFrame ||
+    function(cb){ return window.setTimeout(cb, 1000 / 60); };
+
+  function loop(){
+    if(state === 'playing'){
+      update();
+      draw();
+      requestAnimFrame(loop);
+    } else if(state === 'dead'){
+      draw();
+      requestAnimFrame(loop);
+    }
+  }
+
+  function menuDraw(){
+    ctx.clearRect(0, 0, W, H);
+    var grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, '#0a0e1a');
+    grad.addColorStop(1, '#141d33');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  resize();
+  menuDraw();
+})();
+</script>
+</body>
+</html>
